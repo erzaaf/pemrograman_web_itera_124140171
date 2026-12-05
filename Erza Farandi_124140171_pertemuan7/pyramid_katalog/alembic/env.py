@@ -17,11 +17,13 @@ load_dotenv()
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # URL database: DATABASE_URL (.env) lebih diutamakan, lalu sqlalchemy.url
-# dari berkas .ini yang dipilih lewat PYRAMID_CONFIG.
-config_uri = os.environ.get("PYRAMID_CONFIG", "development.ini")
+# dari berkas .ini (dipilih lewat PYRAMID_CONFIG atau opsi -c Alembic).
+config_uri = (os.environ.get("PYRAMID_CONFIG")
+              or config.config_file_name
+              or "development.ini")
 if not os.path.isabs(config_uri):
     root_proyek = Path(__file__).resolve().parents[2]
     config_uri = str(root_proyek / config_uri)
