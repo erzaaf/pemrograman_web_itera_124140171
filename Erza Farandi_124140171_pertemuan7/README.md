@@ -189,31 +189,3 @@ Pengujian dengan `curl.exe` di PowerShell terhadap server yang berjalan:
 | `DELETE /api/category/{id}` yang masih punya produk | 400 |
 | `DELETE /api/product/{id}` lalu `DELETE` kategorinya | 200 |
 
-## Catatan Implementasi
-
-1. **Service layer** memegang seluruh aturan bisnis (`services/`), sehingga
-   view hanya membaca request, memanggil service, dan menerjemahkan error
-   menjadi status HTTP `400`/`404`.
-2. **Validasi dua arah**: Marshmallow memvalidasi masukan (`schema.load`)
-   dan membentuk keluaran JSON (`schema.dump`), termasuk objek `category`
-   di dalam setiap produk.
-3. **Migrasi** dijalankan lewat Alembic dengan konfigurasi `[alembic]` di
-   berkas `.ini`; `initialize_db` hanya mengisi data awal.
-4. **Isolasi test**: `tests/conftest.py` membuat database sementara dan
-   menjalankan `alembic upgrade head` sebelum aplikasi diuji.
-5. **Bonus React** tidak dikerjakan pada tugas ini.
-
-## Berkas yang Tidak Diunggah
-
-`.gitignore` mengecualikan:
-
-```
-venv/            (virtual environment)
-.env             (kredensial/konfigurasi lokal)
-__pycache__/     (cache bytecode Python)
-*.pyc            (bytecode Python)
-*.sqlite         (database lokal)
-node_modules/    (dependensi npm, bila ada frontend)
-.pytest_cache/   (cache pytest)
-*.egg-info/      (metadata paket)
-```
