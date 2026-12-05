@@ -2,92 +2,59 @@
 
 **Erza Farandi** · NIM **124140171** · Kelas Praktikum **RB**
 
-Backend REST API untuk katalog produk dengan dua entitas yang berelasi.
-Aplikasi dibangun dengan Pyramid, SQLAlchemy, Marshmallow, Alembic, dan
-diuji memakai pytest.
+REST API pengelolaan **Kategori** dan **Produk** yang dibangun dengan
+arsitektur berlapis: Models (SQLAlchemy ORM) → Services (logika bisnis) →
+Schemas (validasi Marshmallow) → Views (endpoint REST), dengan migrasi
+skema oleh Alembic.
 
-## Relasi dua model
+Kode proyek ada di folder `pyramid_katalog/`.
+
+## Relasi Model
 
 ```
-Category 1 ──── N Product
+category                            product
++----------------------+            +---------------------------+
+| id (PK)              | 1        N | id (PK)                   |
+| nama (UNIQUE)        |------------| nama                      |
+| deskripsi            |            | harga                     |
++----------------------+            | stok                      |
+                                    | category_id (FK, INDEX)   |
+                                    +---------------------------+
 ```
 
-- `Category` (tabel `category`): `id`, `nama` (unik), `deskripsi`.
-- `Product` (tabel `product`): `id`, `nama`, `harga`, `stok`,
-  `category_id` (foreign key ke `category.id`).
+- **One-to-many**: satu `Category` memiliki banyak `Product`; setiap
+  `Product` wajib punya satu `Category`.
+- Foreign key `product.category_id → category.id` dengan index.
+- Di SQLAlchemy: `Category.products = relationship('Product',
+  back_populates='category')` dan `Product.category =
+  relationship('Category', back_populates='products')`.
+- Aturan bisnis (dijalankan di service layer):
+  - Nama kategori unik, tanpa membedakan huruf besar/kecil.
+  - `category_id` harus menunjuk kategori yang benar-benar ada.
+  - Kategori **ditolak dihapus** (400) selama masih memiliki produk.
+  - `harga` harus lebih dari 0 dan `stok` tidak boleh negatif
+    (validasi Marshmallow).
 
-Satu kategori memiliki banyak produk, sedangkan satu produk hanya dimiliki
-satu kategori. Relasi didefinisikan dengan `ForeignKey` dan
-`relationship(back_populates=...)`:
-
-```python
-# models/category.py
-products = relationship("Product", back_populates="category")
-
-# models/product.py
-category_id = Column(Integer, ForeignKey("category.id"), nullable=False)
-category = relationship("Category", back_populates="products")
-```
-
-Kategori yang masih memiliki produk tidak boleh dihapus (respons `400`).
-Aturan ini ada di service layer, bukan di view.
-
-## Fitur
-
-- CRUD penuh untuk kategori dan produk (Create, Read All, Read Detail,
-  Update, Delete).
-- Validasi data masukan dan keluaran memakai **Marshmallow**
-  (`schemas/category.py`, `schemas/product.py`).
-- **Service layer** memisahkan logika bisnis dari view
-  (`services/category.py`, `services/product.py`).
-- Migrasi database dengan **Alembic** (dua revisi: tabel kategori lalu
-  tabel produk).
-- **Unit test pytest** untuk endpoint kategori dan produk.
-
-## Struktur folder
+## Struktur Proyek
 
 ```
 Erza Farandi_124140171_pertemuan7/
-├── development.ini
-├── production.ini
-├── setup.py
+├── development.ini / production.ini    # config PasteDeploy + bagian [alembic]
+├── setup.py                            # paket + entry point initialize_db
 ├── README.md
 ├── .gitignore
-├── .env                        (lokal, tidak diunggah)
+├── .env                                # konfigurasi lokal (tidak diunggah)
 ├── pyramid_katalog/
-│   ├── __init__.py
-│   ├── routes.py
-│   ├── alembic/
-│   │   ├── env.py
-│   │   ├── script.py.mako
-│   │   └── versions/
-│   │       ├── 20261129_create_category_table.py
-│   │       └── 20261129_create_product_table.py
-│   ├── models/
-│   │   ├── __init__.py
-│   │   ├── meta.py
-│   │   ├── category.py
-│   │   └── product.py
-│   ├── schemas/
-│   │   ├── __init__.py
-│   │   ├── category.py
-│   │   └── product.py
-│   ├── services/
-│   │   ├── __init__.py
-│   │   ├── category.py
-│   │   └── product.py
-│   ├── scripts/
-│   │   ├── __init__.py
-│   │   └── initialize_db.py
-│   └── views/
-│       ├── __init__.py
-│       ├── default.py
-│       ├── category.py
-│       └── product.py
-└── tests/
-    ├── conftest.py
-    ├── test_category.py
-    └── test_product.py
+│   ├── __init__.py                     # entry point Pyramid + DATABASE_URL
+│   ├── routes.py                       # URL dispatch + request_method
+│   ├── models/                         # meta.py, category.py, product.py
+│   ├── schemas/                        # validasi Marshmallow
+│   ├── services/                       # logika bisnis kategori & produk
+│   ├── views/                          # endpoint CRUD, default.py
+│   ├── alembic/                        # env.py + versions/ (2 migrasi)
+│   └── scripts/initialize_db.py        # seeding data awal
+└── tests/                              # conftest.py, test_category.py,
+                                        # test_product.py
 ```
 
 ## Instalasi
@@ -103,39 +70,56 @@ Pada Linux/macOS, aktifkan environment dengan
 
 ## Konfigurasi .env
 
-Buat berkas `.env` di folder ini (berkas ini sudah masuk `.gitignore`):
+Buat berkas `.env` di root proyek, lalu sesuaikan:
 
 ```env
+# SQLite untuk pengembangan lokal
 DATABASE_URL=sqlite:///pyramid_katalog.sqlite
 ```
 
-Untuk PostgreSQL, gunakan URL lengkap:
+Untuk PostgreSQL:
 
 ```env
 DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/pyramid_katalog
 ```
 
-`DATABASE_URL` dibaca oleh `pyramid_katalog/__init__.py` dan
-`pyramid_katalog/alembic/env.py`. Bila `.env` tidak ada, aplikasi memakai
-`sqlalchemy.url` dari `development.ini`.
+`pyramid_katalog/__init__.py` dan `pyramid_katalog/alembic/env.py` membaca
+`DATABASE_URL` dari `.env`. Bila variabel itu kosong, aplikasi memakai
+`sqlalchemy.url` pada `development.ini`/`production.ini`.
 
-## Migrasi database dan data awal
+Berkas `.env` **tidak** disertakan di repository (lihat `.gitignore`).
+
+## Migrasi Alembic
+
+Konfigurasi Alembic ada di bagian `[alembic]` pada `development.ini` dan
+`production.ini`, jadi tidak perlu berkas `alembic.ini` terpisah.
+
+```bash
+# menerapkan migrasi yang sudah ada (membuat tabel category & product)
+alembic -c development.ini upgrade head
+
+# cek revisi yang sedang aktif
+alembic -c development.ini current
+
+# membuat migrasi baru setelah model diubah
+alembic -c development.ini revision --autogenerate -m "pesan perubahan"
+```
+
+Migrasi yang tersedia:
+
+1. `20261129_create_category_table.py` — membuat tabel `category`.
+2. `20261129_create_product_table.py` — membuat tabel `product`, foreign
+   key `category_id`, dan index `ix_product_category_id`.
+
+## Menjalankan server
+
+Isi data awal (3 kategori dan 4 produk, idempoten):
 
 ```bash
 python -m pyramid_katalog.scripts.initialize_db development.ini
 ```
 
-Perintah ini menjalankan migrasi Alembic (`upgrade head`) lalu mengisi data
-awal: 3 kategori dan 4 produk. Aman diulang karena data yang sudah ada
-dilewati.
-
-Migrasi yang dijalankan:
-
-1. `20261129_create_category_table.py` — membuat tabel `category`.
-2. `20261129_create_product_table.py` — membuat tabel `product` beserta
-   foreign key ke `category`.
-
-## Menjalankan server
+Jalankan server:
 
 ```bash
 pserve development.ini --reload
@@ -143,55 +127,26 @@ pserve development.ini --reload
 
 Server berjalan di `http://localhost:6543`.
 
-## Endpoint API
+## Endpoint
 
-| Method | URL | Keterangan |
-|---|---|---|
-| GET | `/api/category` | Daftar seluruh kategori |
-| GET | `/api/category/{id}` | Detail kategori (404 jika tidak ada) |
-| POST | `/api/category` | Tambah kategori (400 jika tidak valid) |
-| PUT | `/api/category/{id}` | Perbarui kategori |
-| DELETE | `/api/category/{id}` | Hapus kategori (400 jika masih dipakai produk) |
-| GET | `/api/product` | Daftar seluruh produk + kategorinya |
-| GET | `/api/product/{id}` | Detail produk (404 jika tidak ada) |
-| POST | `/api/product` | Tambah produk (400 jika tidak valid) |
-| PUT | `/api/product/{id}` | Perbarui produk |
-| DELETE | `/api/product/{id}` | Hapus produk |
+| Method | Endpoint | Keterangan | Sukses |
+|---|---|---|---|
+| GET | `/` | Status layanan dan daftar endpoint | 200 |
+| GET | `/api/category` | Semua kategori | 200 |
+| POST | `/api/category` | Buat kategori (nama unik) | 200 |
+| GET | `/api/category/{id}` | Detail kategori | 200 |
+| PUT | `/api/category/{id}` | Update parsial kategori | 200 |
+| DELETE | `/api/category/{id}` | Hapus kategori (400 jika masih ada produk) | 200 |
+| GET | `/api/product` | Semua produk + kategori (nested) | 200 |
+| POST | `/api/product` | Buat produk (cek kategori ada) | 200 |
+| GET | `/api/product/{id}` | Detail produk + kategori (nested) | 200 |
+| PUT | `/api/product/{id}` | Update parsial produk | 200 |
+| DELETE | `/api/product/{id}` | Hapus produk | 200 |
 
 Field wajib kategori: `nama`. Field wajib produk: `nama`, `harga`,
 `category_id`; `stok` opsional dengan nilai bawaan `0`.
 
-## Contoh pengujian dengan cURL
-
-Di PowerShell gunakan `curl.exe` (bukan `curl`).
-
-```bash
-curl.exe -i http://localhost:6543/api/category
-```
-
-```bash
-curl.exe -i -X POST http://localhost:6543/api/category \
-  -H "Content-Type: application/json" \
-  -d "{\"nama\":\"Olahraga\",\"deskripsi\":\"Alat olahraga\"}"
-```
-
-```bash
-curl.exe -i -X POST http://localhost:6543/api/product \
-  -H "Content-Type: application/json" \
-  -d "{\"nama\":\"Matras Yoga\",\"harga\":150000,\"stok\":10,\"category_id\":4}"
-```
-
-```bash
-curl.exe -i -X PUT http://localhost:6543/api/product/5 \
-  -H "Content-Type: application/json" \
-  -d "{\"harga\":135000,\"stok\":12}"
-```
-
-```bash
-curl.exe -i -X DELETE http://localhost:6543/api/product/5
-```
-
-Contoh respons validasi Marshmallow saat `harga` bernilai 0:
+Error dikembalikan dalam format JSON, misalnya:
 
 ```json
 {
@@ -201,47 +156,64 @@ Contoh respons validasi Marshmallow saat `harga` bernilai 0:
 }
 ```
 
-## Validasi dan service layer
-
-- Marshmallow memvalidasi tipe data, field wajib, panjang teks, dan rentang
-  nilai (`harga > 0`, `stok >= 0`). Hasil validasi dipakai langsung oleh
-  service layer, sedangkan `schema.dump()` dipakai untuk membentuk JSON
-  keluaran.
-- Service layer berisi aturan bisnis: nama kategori unik (tanpa membedakan
-  huruf besar/kecil), kategori harus ada saat membuat produk, dan kategori
-  tidak boleh dihapus selama masih memiliki produk.
-- View hanya menangani request/response HTTP: membaca body, memanggil
-  service, lalu menerjemahkan error service menjadi status `400`/`404`.
-
-## Menjalankan pytest
+## Menjalankan Test
 
 ```bash
 pytest -v
 ```
 
-Test memakai database SQLite sementara (dibuat dan dimigrasi otomatis per
-test), sehingga database utama tidak tersentuh.
+Test memakai database SQLite sementara yang dibuat dan dimigrasi otomatis
+untuk setiap test, sehingga database pengembangan tidak tersentuh.
+Terdapat 10 test yang mencakup CRUD kategori dan produk, relasi
+kategori–produk, validasi Marshmallow, nama kategori duplikat, kategori
+tidak ditemukan, dan penolakan hapus kategori yang masih berisi produk.
 
 Hasil saat ini:
 
 ```
-tests/test_category.py::test_tambah_dan_daftar_kategori PASSED
-tests/test_category.py::test_detail_kategori_tidak_ditemukan PASSED
-tests/test_category.py::test_nama_kategori_kosong_ditolak PASSED
-tests/test_category.py::test_nama_kategori_duplikat_ditolak PASSED
-tests/test_category.py::test_ubah_dan_hapus_kategori PASSED
-tests/test_product.py::test_crud_produk PASSED
-tests/test_product.py::test_harga_nol_ditolak PASSED
-tests/test_product.py::test_stok_negatif_ditolak PASSED
-tests/test_product.py::test_kategori_tidak_ada_ditolak PASSED
-tests/test_product.py::test_kategori_berisi_produk_tidak_bisa_dihapus PASSED
+10 passed
 ```
 
-## Frontend React (bonus)
+## Bukti Pengujian Manual
 
-Bagian bonus frontend React tidak dikerjakan pada tugas ini.
+Pengujian dengan `curl.exe` di PowerShell terhadap server yang berjalan:
 
-## Berkas yang tidak diunggah
+| Skenario | Status |
+|---|---|
+| `GET /api/category` (3 kategori hasil seeding) | 200 |
+| `GET /api/product` (4 produk + data kategori nested) | 200 |
+| `POST /api/category` data valid | 200 |
+| `POST /api/category` nama duplikat (`elektronik`) | 400 |
+| `POST /api/product` dengan `harga: 0` | 400 |
+| `PUT /api/product/{id}` ubah harga dan stok | 200 |
+| `DELETE /api/category/{id}` yang masih punya produk | 400 |
+| `DELETE /api/product/{id}` lalu `DELETE` kategorinya | 200 |
 
-`.gitignore` sudah mengecualikan `venv/`, `.env`, `__pycache__/`,
-`*.pyc`, `*.sqlite`, `node_modules/`, dan `.pytest_cache/`.
+## Catatan Implementasi
+
+1. **Service layer** memegang seluruh aturan bisnis (`services/`), sehingga
+   view hanya membaca request, memanggil service, dan menerjemahkan error
+   menjadi status HTTP `400`/`404`.
+2. **Validasi dua arah**: Marshmallow memvalidasi masukan (`schema.load`)
+   dan membentuk keluaran JSON (`schema.dump`), termasuk objek `category`
+   di dalam setiap produk.
+3. **Migrasi** dijalankan lewat Alembic dengan konfigurasi `[alembic]` di
+   berkas `.ini`; `initialize_db` hanya mengisi data awal.
+4. **Isolasi test**: `tests/conftest.py` membuat database sementara dan
+   menjalankan `alembic upgrade head` sebelum aplikasi diuji.
+5. **Bonus React** tidak dikerjakan pada tugas ini.
+
+## Berkas yang Tidak Diunggah
+
+`.gitignore` mengecualikan:
+
+```
+venv/            (virtual environment)
+.env             (kredensial/konfigurasi lokal)
+__pycache__/     (cache bytecode Python)
+*.pyc            (bytecode Python)
+*.sqlite         (database lokal)
+node_modules/    (dependensi npm, bila ada frontend)
+.pytest_cache/   (cache pytest)
+*.egg-info/      (metadata paket)
+```
