@@ -1,0 +1,28 @@
+# lingkungan virtual
+venv/
+.venv/
+env/
+
+# variabel environment (jangan diunggah)
+.env
+
+# database SQLite lokal
+*.sqlite
+*.sqlite3
+*.db
+
+# cache Python dan pytest
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# frontend React (bonus)
+node_modules/
+build/
+dist/
+
+# file editor dan OS
+.vscode/
+.idea/
+.DS_Store
